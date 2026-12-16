@@ -1,0 +1,8 @@
+<Bindings>
+	<!-- [분해] 보안 버튼(가방 패널 위에 올라오고, 패널이 닫혀 있어도 숨은 채로 눌린다): 누를 때마다 큐의 다음 아이템 1개 분해 -->
+	<Binding name="CLICK DustFlipDEButton:LeftButton" header="DUSTFLIP" category="ADDONS"/>
+	<!-- 경매장 패널의 [다음 매물 구매]: 누를 때마다 상한 이하 매물 1건 구매 -->
+	<Binding name="CLICK DustFlipBuyButton:LeftButton" category="ADDONS"/>
+	<!-- 경매장 패널의 [넘기기]: 지금 매물을 사지 않고 목록에서 그 아래 매물을 연다 -->
+	<Binding name="CLICK DustFlipSkipButton:LeftButton" category="ADDONS"/>
+</Bindings>

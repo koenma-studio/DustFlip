@@ -1,0 +1,75 @@
+## Interface: 16001
+## Title: DustFlip
+## Title-koKR: DustFlip
+## Notes: Disenchant value beside the auction house and bags, a one-press AH scan for profitable gear, a one-press disenchant queue with results and a never-disenchant list.
+## Notes-koKR: 경매장·가방 옆 분해 기대값, 한 번에 찾는 경매장 이득 매물 스캔, 결과 골드까지 보여 주는 분해 큐, 분해 금지 목록.
+## Notes-deDE: Entzauberwert neben Auktionshaus und Taschen, AH-Scan nach lohnender Ausrüstung per Knopfdruck, Entzauber-Warteschlange per Knopfdruck mit Ergebnissen und eine Liste für Gegenstände, die nie entzaubert werden.
+## Notes-esES: Valor de desencantar junto a la casa de subastas y las bolsas, escaneo de equipo rentable en la subasta con un solo clic, cola de desencantar de un clic con resultados y lista de objetos protegidos (nunca desencantar).
+## Notes-esMX: Valor de desencantar junto a la casa de subastas y las bolsas, escaneo de equipo rentable en la subasta con un solo clic, cola de desencantar de un clic con resultados y lista de objetos protegidos (nunca desencantar).
+## Notes-frFR: Valeur de désenchantement à côté de l'Hôtel des ventes et des sacs, scan de l'HV en un clic pour trouver l'équipement rentable, file de désenchantement en un clic avec résultats, et liste noire (objets à ne jamais désenchanter).
+## Notes-itIT: Valore di disincantamento accanto alla Casa d'Aste e alle borse, scansione della CdA con un clic per trovare equipaggiamento redditizio, coda di disincantamento con un clic e risultati, lista Mai disincantare.
+## Notes-ptBR: Valor de desencantamento ao lado da Casa de Leilões e das bolsas, varredura da CL em um clique para achar equipamento lucrativo, fila de desencantamento em um clique com resultados e lista de itens para nunca desencantar.
+## Notes-ruRU: Стоимость распыления рядом с аукционом и сумками, поиск выгодной экипировки на аукционе одной кнопкой, очередь распыления одной кнопкой с итогами и список исключений (не распылять).
+## Notes-zhCN: 拍卖行和背包旁显示分解价值，一键扫描拍卖行里能赚钱的装备，一键分解队列并显示产出，以及禁止分解列表。
+## Notes-zhTW: 拍賣場與背包旁的分解價值、一鍵掃描拍賣場找出可獲利的裝備、一鍵分解佇列並顯示結果，以及不分解清單。
+## Author: DustFlip contributors
+## Version: 0.6.24
+## X-License: MIT
+## Category: Professions
+## Category-koKR: 전문 기술
+## Category-deDE: Berufe
+## Category-esES: Profesiones
+## Category-esMX: Profesiones
+## Category-frFR: Métiers
+## Category-itIT: Professioni
+## Category-ptBR: Profissões
+## Category-ruRU: Профессии
+## Category-zhCN: 专业
+## Category-zhTW: 專業
+## SavedVariables: DustFlipDB
+## SavedVariablesPerCharacter: DustFlipCharDB
+## IconTexture: Interface\Icons\Spell_Holy_RemoveCurse
+## AddonCompartmentFunc: DustFlip_OnCompartmentClick
+
+Locales\enUS.lua
+Locales\koKR.lua
+Locales\deDE.lua
+Locales\esES.lua
+Locales\esMX.lua
+Locales\frFR.lua
+Locales\itIT.lua
+Locales\ptBR.lua
+Locales\ruRU.lua
+Locales\zhCN.lua
+Locales\zhTW.lua
+Core\Util.lua
+Core\Data.lua
+Core\NoDisenchant.lua
+Core\Config.lua
+Core\Valuation.lua
+AH\House.lua
+AH\Queue.lua
+AH\Prices.lua
+AH\Trend.lua
+AH\Buy.lua
+AH\Bought.lua
+AH\GearScan.lua
+Disenchant\Protect.lua
+Disenchant\Disenchant.lua
+Disenchant\DEQueue.lua
+Disenchant\Log.lua
+Disenchant\Stats.lua
+UI\Widgets.lua
+UI\DEFrame.lua
+UI\BagPanel.lua
+UI\LogFrame.lua
+UI\TrendFrame.lua
+UI\ProtectFrame.lua
+UI\Options.lua
+UI\Panel.lua
+UI\BrowseOverlay.lua
+UI\SellGuard.lua
+UI\Tooltip.lua
+UI\Guide.lua
+UI\LayoutCheck.lua
+Core\Main.lua

@@ -1,0 +1,6 @@
+# 텍스트 파일은 저장소에 LF 로 두고, 받는 PC 설정에 맞춰 풀어 놓는다.
+* text=auto
+
+# Windows 스크립트는 어느 PC에서 받아도 CRLF 여야 cmd/PowerShell 이 제대로 읽는다.
+*.cmd text eol=crlf
+*.ps1 text eol=crlf
