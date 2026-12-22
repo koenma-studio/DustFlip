@@ -201,7 +201,7 @@ local function judge(r, itemKey, pinned, maxEach, memo)
         ev = evalKey(rkey, r.itemLink) or false
         memo[ks] = ev
     end
-    if not (ev and ev.value and not ev.noDE and not ev.missing and ns.Valuation.Wanted(ev.quality)) then
+    if not (ev and ev.value and not ev.noDE and not ev.missing and ns.Valuation.WantedGear(ev)) then
         return "skip", each
     end
     if each > B.Limit(ev, pinned) then return "cap", each, ev end
@@ -519,10 +519,29 @@ function B.MaxPriceText()
 end
 
 --- 구매 기준 요약: "상한 기대값의 85% · 최소 이익 0.00g · 한 개 최대 10.00g · 수거기 열 기준". 상한 비율과 최소
---- 이익은 기준 열(비전 수거기 보너스 포함 설정)의 기대값으로 센다.
+--- 이익은 기준 열(비전 수거기 보너스 포함 설정)의 기대값으로 센다. 찾을 장비가 기본과 다르면 다음 줄에 B.FindText.
 function B.RulesText()
-    return string.format(L.RULES_SUMMARY_FMT, B.CapPercent(), ns.Gold(ns.db.minProfit or 0), B.MaxPriceText())
+    local text = string.format(L.RULES_SUMMARY_FMT, B.CapPercent(), ns.Gold(ns.db.minProfit or 0), B.MaxPriceText())
         .. (ns.db.salvager and L.RULES_BASIS_SALV or L.RULES_BASIS_PLAIN)
+    local find = B.FindText()
+    if find then text = text .. "\n" .. find end
+    return text
+end
+
+--- 구매 기준 창 맨 위(찾을 장비, v0.6.25)가 기본과 다르면 그 요약: "방어구만 · 템렙 20~45 · 기준 밖 숨김". 기본이면 nil.
+function B.FindText()
+    local V, Data, parts = ns.Valuation, ns.Data, {}
+    local armor, weapon = V.WantedClass(Data.CLASS_ARMOR), V.WantedClass(Data.CLASS_WEAPON)
+    if not (armor or weapon) then
+        parts[#parts + 1] = L.RULES_NO_CLASS
+    elseif not (armor and weapon) then
+        parts[#parts + 1] = string.format(L.RULES_ONLY_FMT, armor and L.GEAR_ARMOR or L.GEAR_WEAPON)
+    end
+    local lo, hi = V.LevelRange()
+    if lo > 1 or hi > 0 then parts[#parts + 1] = L.COL_ILVL .. " " .. V.LevelText() end
+    if ns.db.hideOverCap then parts[#parts + 1] = L.RULES_HIDDEN end
+    if #parts == 0 then return nil end
+    return table.concat(parts, " · ")
 end
 
 --- 이 평가의 상한을 정한 기준 글자: "기대값의 85%" · "이익 0.50g 이상" · "한 개 최대 10.00g". 수거기 보너스를 넣은

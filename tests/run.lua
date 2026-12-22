@@ -1791,6 +1791,102 @@ check("영웅까지 스캔하면 제목 알림 없어짐", panel.dealsTitle.text
     panel.dealsTitle.text)
 ns.RunCommand("epic off")
 
+-- 찾을 장비(v0.6.25, 구매 기준 창 맨 위): 종류(방어구·무기)와 템렙 범위. 끈 종류는 [매물]이 검색하지 않고, 범위 밖
+-- 템렙은 목록과 버튼에서 뺀다. 스캔한 줄은 두므로 바꾸면 다시 스캔하지 않아도 목록이 바로 바뀐다.
+do
+    local V, B, D, L = ns.Valuation, ns.Buy, ns.Data, ns.L
+    local auto0 = ns.db.autoScan
+    ns.db.autoScan = true
+    runTimers()
+    check("찾을 장비 기본: 방어구·무기 · 템렙 1~제한 없음 · 숨기지 않음(요약 줄 없음)", V.WantedClass(D.CLASS_ARMOR)
+        and V.WantedClass(D.CLASS_WEAPON) and V.LevelText() == "1+" and ns.db.hideOverCap == false
+        and B.FindText() == nil and B.RulesText():find("\n", 1, true) == nil and #ns.Panel.Deals() == 6)
+    V.SetWantedClass(D.CLASS_WEAPON, false)
+    runTimers()
+    check("무기를 끄면 무기 매물이 바로 빠짐(스캔한 줄은 둠), 요약 둘째 줄 '방어구만'", #ns.Panel.Deals() == 4
+        and dealOf(7944) == nil and dealOf(15325) == nil and GS.rows["7944:48:0"] ~= nil and B.FindText() == "방어구만"
+        and B.RulesText():find("\n방어구만$") ~= nil, B.RulesText())
+    local sent = AH.browseQueries
+    check("[매물]: 방어구만 검색(고급·희귀 2번)", GS.ScanGear() == true and #GS.passes == 2
+        and GS.passes[1].classID == 4 and GS.passes[2].classID == 4)
+    answerGear()
+    check("방어구만 읽음: 무기 줄 없음, 완료 알림의 매물 수", GS.state == "idle" and AH.browseQueries == sent + 2
+        and GS.rows["7944:48:0"] == nil and GS.classes[4] and not GS.classes[2] and #ns.Panel.Deals() == 4
+        and chatHas("매물 스캔 완료: 경매 7건 · 이득 매물 4개"))
+    V.SetWantedClass(D.CLASS_WEAPON, true)
+    runTimers()
+    check("스캔 안 한 종류를 켜면 제목에 알림, 자동 스캔도 다시", panel.dealsTitle.text:find("무기 스캔 안 함", 1, true) ~= nil
+        and GS.NeedsAutoScan() and #ns.Panel.Deals() == 4, panel.dealsTitle.text)
+    -- 한 종류만 찾으면 검색이 번갈아 가지 않아 늦은 쪽을 종류로 가려낼 수 없다: 포기한 검색 다음은 더 오래 쉰다.
+    V.SetWantedClass(D.CLASS_WEAPON, false)
+    GS.ScanGear()
+    answerGear(function() return GS.state == "browsing" and ns.Queue.busy ~= nil and ns.Queue.busy == GS.task end)
+    local delays, after0 = {}, C_Timer.After
+    C_Timer.After = function(d, fn) delays[#delays + 1] = d return after0(d, fn) end
+    local t = ns.Queue.busy
+    t.timer.fn() t.timer.fn() t.timer.fn()
+    C_Timer.After = after0
+    local quiet = {}
+    for _, d in ipairs(delays) do quiet[d] = true end
+    check("같은 종류가 이어지면 포기한 뒤 QUIET_SAME 초를 쉼", GS.task == nil and GS.pass.quality == 2
+        and quiet[GS.QUIET_SAME] and not quiet[GS.QUIET] and GS.QUIET_SAME > GS.QUIET, table.concat(delays, ","))
+    answerGear()
+    check("쉬었다가 다음 검색(희귀 방어구)까지", GS.state == "idle" and dealOf(16685) ~= nil)
+    V.SetWantedClass(D.CLASS_WEAPON, true)
+    GS.ScanAll()
+    answerGear()
+    runTimers()
+    check("둘 다 켜고 다시 스캔: 6개, 제목 알림·자동 스캔 없음", #ns.Panel.Deals() == 6 and #GS.passes == 4
+        and panel.dealsTitle.text:find("스캔 안 함", 1, true) == nil and not GS.NeedsAutoScan(), panel.dealsTitle.text)
+
+    -- 템렙 범위: 목록과 버튼(B.Plan)에서 뺀다.
+    ns.db.ahMinItemLevel = 50
+    ns.Fire("DF_DEALS")
+    runTimers()
+    check("템렙 50 이상: 45·48 매물이 바로 빠짐", #ns.Panel.Deals() == 4 and dealOf(99001) == nil and dealOf(7944) == nil
+        and dealOf(13856, 51) ~= nil and B.FindText() == "템렙 50+", B.FindText())
+    ns.db.ahMaxItemLevel = 55
+    ns.Fire("DF_DEALS")
+    runTimers()
+    check("템렙 50~55: 58·60 도 빠짐", #ns.Panel.Deals() == 2 and dealOf(15325) == nil and dealOf(16685) == nil
+        and B.FindText() == "템렙 50~55", B.FindText())
+    local k60 = { itemID = 15325, itemLevel = 60, itemSuffix = 0 }
+    AH.byKey["15325:60:0"] = { { auctionID = 951, buyoutAmount = 20000, quantity = 1, itemLink = linkOf(15325) } }
+    check("범위 밖 템렙은 [다음 매물 구매]도 안 삼", B.Plan(k60) == nil and select(3, B.Plan(k60)).listed == 0)
+    ns.db.ahMinItemLevel, ns.db.ahMaxItemLevel = 1, 0
+    ns.Fire("DF_DEALS")
+    runTimers()
+    check("범위를 풀면 그 경매를 삼, 목록도 6개", B.Plan(k60) ~= nil and B.Plan(k60).auctionID == 951
+        and #ns.Panel.Deals() == 6)
+    AH.byKey["15325:60:0"] = nil
+
+    -- 기준 밖 매물 숨기기: 이득 매물이 모두 기준 밖이면 목록이 비고 그렇다고 적는다.
+    local mp = ns.db.maxPrice
+    ns.db.maxPrice, ns.db.hideOverCap = 1000, true
+    ns.Fire("DF_PRICES")
+    runTimers()
+    check("모두 기준 밖이면 빈 목록에 '기준 밖 매물은 숨김', 제목에 숨긴 수", #ns.Panel.Deals() == 0
+        and #ns.Panel.Deals().all == 6 and panel.empty:IsShown() and panel.empty.text == L.DEALS_ALL_HIDDEN
+        and panel.dealsTitle.text:find(" · 기준 밖 6개 숨김", 1, true) ~= nil, panel.dealsTitle.text)
+    ns.db.maxPrice, ns.db.hideOverCap = mp, false
+    ns.Fire("DF_PRICES")
+    runTimers()
+
+    -- 종류를 다 끄면: 목록이 비고, [매물]도 시작하지 않는다.
+    V.SetWantedClass(D.CLASS_ARMOR, false)
+    V.SetWantedClass(D.CLASS_WEAPON, false)
+    runTimers()
+    check("종류를 다 끄면 빈 목록에 [구매 기준]에서 고르라고", #ns.Panel.Deals() == 0 and panel.empty:IsShown()
+        and panel.empty.text == L.GEAR_NO_CLASS and B.FindText() == "찾을 종류 없음" and not GS.NeedsAutoScan())
+    check("[매물]도 시작하지 않고 알림", GS.ScanGear() == false and GS.state == "idle"
+        and chatHas("종류(방어구·무기)를 하나 이상"))
+    V.SetWantedClass(D.CLASS_ARMOR, true)
+    V.SetWantedClass(D.CLASS_WEAPON, true)
+    runTimers()
+    check("다시 켜면 6개", #ns.Panel.Deals() == 6 and not panel.empty:IsShown())
+    ns.db.autoScan = auto0
+end
+
 -- 고른 아이템의 경매를 검색하면 그 결과로 최저가를 고친다(내 경매·이미 시도한 경매 빼고). 다 팔렸으면 뺀다.
 fire("ITEM_SEARCH_RESULTS_UPDATED", { itemID = 7944, itemLevel = 48, itemSuffix = 0 })
 runTimers()
@@ -2163,6 +2259,79 @@ do
     check("칸 이름에 기준 열(수거기), 기준 밖 매물이 걸린 조건", rules.cap.label.text == "상한: 수거기 기대값의"
         and rules.profit.label.text == "최소 수거기 이익" and rules.price.label.text == "한 개 최대 가격"
         and rules.blocked.text == "기준 밖 매물이 걸린 조건: 상한 비율 4개", rules.blocked.text)
+
+    -- 창 맨 위(v0.6.25): 찾을 장비 세 줄(종류 · 템렙 범위 · 기준 밖 매물 숨기기). 0.6.24 의 창은 그만큼 아래로.
+    local function y(f)                       -- 첫 SetPoint 의 y: ("TOPLEFT", x, y) 또는 ("TOPRIGHT", rel, "TOPRIGHT", x, y)
+        local p = rawget(f, "points")[1]
+        if type(p[2]) == "number" then return p[3] end
+        return p[5]
+    end
+    check("맨 위 세 줄: 종류(방어구·무기 켬) · 템렙 1 ~ 제한 없음 · 기준 밖 숨기기(끔), 그 아래 안내 글",
+        rules.classLabel.text == "종류" and rules.class.armor.label.text == "방어구"
+        and rules.class.weapon.label.text == "무기" and rules.class.armor.checked and rules.class.weapon.checked
+        and rules.levelLabel.text == "템렙" and rules.minLevel.value.text == "1" and rules.levelTo.text == "~"
+        and rules.maxLevel.value.text == "제한 없음" and rules.hide.label.text == "기준 밖 매물 숨기기"
+        and not rules.hide.checked and y(rules.classLabel) > y(rules.maxLevel) and y(rules.maxLevel) > y(rules.hide)
+        and y(rules.hide) > y(rules.intro) and rules.height == 300 + ns.Panel.RULES_FIND_H,
+        table.concat({ tostring(rules.minLevel.value.text), tostring(rules.maxLevel.value.text),
+            tostring(y(rules.classLabel)), tostring(y(rules.maxLevel)), tostring(y(rules.hide)), tostring(y(rules.intro)),
+            tostring(rules.height) }, " "))
+    -- 템렙 칸: [+]·휠 1씩, Shift 5씩(다른 칸과 같다). 위 끝은 100 다음이 제한 없음. 한쪽을 넘기면 다른 쪽이 따라간다.
+    rules.minLevel.plus.scripts.OnClick(rules.minLevel.plus)
+    rules.minLevel.scripts.OnMouseWheel(rules.minLevel, 1)
+    MOD.shift = true
+    rules.minLevel.plus.scripts.OnClick(rules.minLevel.plus)
+    MOD.shift = false
+    rules.maxLevel.minus.scripts.OnClick(rules.maxLevel.minus)
+    runTimers()
+    check("아래 끝 [+]·휠·Shift+[+] → 8, 위 끝 제한 없음에서 [-] → 100", ns.db.ahMinItemLevel == 8
+        and ns.db.ahMaxItemLevel == 100 and rules.minLevel.value.text == "8" and rules.maxLevel.value.text == "100"
+        and B.RulesText():find("\n템렙 8~100$") ~= nil, B.RulesText())
+    ns.db.ahMaxItemLevel = 9
+    rules.maxLevel.minus.scripts.OnClick(rules.maxLevel.minus)
+    rules.maxLevel.minus.scripts.OnClick(rules.maxLevel.minus)
+    runTimers()
+    check("위 끝을 아래 끝 밑으로 → 아래 끝도 따라 내려감(7 ~ 7)", ns.db.ahMaxItemLevel == 7 and ns.db.ahMinItemLevel == 7
+        and rules.minLevel.value.text == "7" and rules.maxLevel.value.text == "7" and #ns.Panel.Deals() == 0)
+    rules.minLevel.plus.scripts.OnClick(rules.minLevel.plus)
+    runTimers()
+    check("아래 끝을 위 끝 위로 → 위 끝도 따라 올라감(8 ~ 8)", ns.db.ahMinItemLevel == 8 and ns.db.ahMaxItemLevel == 8
+        and rules.maxLevel.value.text == "8")
+    ns.db.ahMinItemLevel, ns.db.ahMaxItemLevel = 1, 100
+    rules.maxLevel.plus.scripts.OnClick(rules.maxLevel.plus)
+    runTimers()
+    check("위 끝 100에서 [+] → 제한 없음(0), 목록 6개로", ns.db.ahMaxItemLevel == 0 and rules.maxLevel.value.text == "제한 없음"
+        and #ns.Panel.Deals() == 6 and B.FindText() == nil)
+    -- 종류 칸: 끄면 그 종류 매물이 바로 빠진다(지금 살피는 7944 도 무기라 빠짐).
+    rules.class.weapon:SetChecked(false)
+    rules.class.weapon.scripts.OnClick(rules.class.weapon)
+    runTimers()
+    check("무기 칸을 끄면 무기 매물 빠짐, 요약에 '방어구만'", ns.db.ahClass.weapon == false and dealOf(7944) == nil
+        and #ns.Panel.Deals() == 4 and B.RulesText():find("\n방어구만$") ~= nil)
+    rules.class.weapon:SetChecked(true)
+    rules.class.weapon.scripts.OnClick(rules.class.weapon)
+    runTimers()
+    -- 기준 밖 매물 숨기기: 목록엔 기준 안(초록) 매물만. 지금 살피는 매물(7944, 기준 밖)은 둔다. 제목과 이 창의 개수는
+    -- 숨긴 매물까지 세고 숨긴 수를 적는다.
+    rules.hide:SetChecked(true)
+    rules.hide.scripts.OnClick(rules.hide)
+    runTimers()
+    local shown = ns.Panel.Deals()
+    local whiteShown = 0
+    for _, d in ipairs(shown) do if not B.Buyable(d) then whiteShown = whiteShown + 1 end end
+    check("숨기기 켬: 초록 2개 + 지금 매물(7944)만 보임, 제목·창에 숨긴 3개", ns.db.hideOverCap == true and #shown == 3
+        and #shown.all == 6 and whiteShown == 1 and dealOf(7944) ~= nil and dealOf(15325) == nil
+        and rowOf(15325) == nil and rowOf(7944) ~= nil
+        and panel.dealsTitle.text:find("^이득 매물 6개%(상한 이하 2%) · .* · 기준 밖 3개 숨김$") ~= nil
+        and rules.count.text == "지금 목록: 이득 매물 6개 · 기준 안 2개(초록 가격) · 기준 밖 3개 숨김"
+        and rules.blocked.text == "기준 밖 매물이 걸린 조건: 상한 비율 4개" and B.RulesText():find("\n기준 밖 숨김$") ~= nil,
+        panel.dealsTitle.text .. " / " .. rules.count.text)
+    check("숨겨도 지금 매물은 그대로 삼(직접 고른 매물)", B.Next().kind == "buy" and B.Next().plan.auctionID == 301)
+    rules.hide:SetChecked(false)
+    rules.hide.scripts.OnClick(rules.hide)
+    runTimers()
+    check("숨기기 끔: 다시 6개", ns.db.hideOverCap == false and #ns.Panel.Deals() == 6 and rowOf(15325) ~= nil
+        and rules.count.text == "지금 목록: 이득 매물 6개 · 기준 안 2개(초록 가격)")
     ns.Valuation.SetSalvager(false)
     runTimers()
     check("수거기 보너스를 끄면 칸 이름도 이익 열", rules.cap.label.text == "상한: 기대값의"
@@ -2212,6 +2381,7 @@ do
     check("한 개 최대 500g 다음은 제한 없음(0)", ns.db.maxPrice == 0 and rules.price.value.text == "제한 없음")
     rules.price.minus.scripts.OnClick(rules.price.minus)
     check("제한 없음에서 [-] → 500g", ns.db.maxPrice == 5000000 and rules.price.value.text == ns.Gold(5000000))
+    ns.db.ahMinItemLevel = 2                  -- [기본값]은 아래 세 기준만: 맨 위 찾을 장비는 그대로(아래에서 확인)
     rules.defaults.scripts.OnClick(rules.defaults)
     runTimers()
     -- 7944 는 상한 90% 면 기준 안이다(위 'Shift+[+] → 90%'와 같다). 아래에서 85% 로 되돌리면 다시 기준 밖.
@@ -2220,6 +2390,10 @@ do
         and rules.price.value.text == ns.Gold(100000) and B.Buyable(dealOf(7944)),
         table.concat({ tostring(ns.db.capRatio), tostring(ns.db.minProfit), tostring(rules.cap.value.text),
             tostring(rules.profit.value.text), tostring(B.Buyable(dealOf(7944))) }, " "))
+    check("[기본값]은 찾을 장비(템렙 범위 등)는 그대로 둠", ns.db.ahMinItemLevel == 2 and rules.minLevel.value.text == "2")
+    ns.db.ahMinItemLevel = 1
+    ns.Fire("DF_DEALS")
+    runTimers()
     panel.rulesBtn.scripts.OnClick(panel.rulesBtn)
     check("[구매 기준]을 다시 누르면 닫힘", not rules:IsShown())
     ns.RunCommand("기준")
@@ -3801,7 +3975,8 @@ do
     runTimers()
     check("10-8 준비: 경매장 열림, 스캔 안 함", ns.AuctionHouseOpen() and GS.state == "idle" and not ns.Prices.scanning)
     local saved = { rows = GS.rows, extra = GS.extra, checked = GS.checked, own = GS.ownBrowse, at = GS.at,
-        done = GS.done, seen = GS.seen, qualities = GS.qualities, startedAt = GS.startedAt, house = GS.house }
+        done = GS.done, seen = GS.seen, qualities = GS.qualities, classes = GS.classes, startedAt = GS.startedAt,
+        house = GS.house }
     local verify0, log0, items99 = ns.db.verifyDeals, ns.db.reqLog, AH.items[99001]
     ns.db.reqLog = {}
     AH.items[99001] = nil
@@ -4053,7 +4228,7 @@ do
     Q.Clear()
     runTimers()
     GS.rows, GS.extra, GS.checked, GS.ownBrowse = saved.rows, saved.extra, saved.checked, saved.own
-    GS.at, GS.done, GS.seen, GS.qualities = saved.at, saved.done, saved.seen, saved.qualities
+    GS.at, GS.done, GS.seen, GS.qualities, GS.classes = saved.at, saved.done, saved.seen, saved.qualities, saved.classes
     GS.startedAt, GS.house = saved.startedAt, saved.house
     GS.vfail, GS.vtask, GS.verifying, GS.oneSlot, GS.userAt, GS.lookAt = {}, nil, false, false, nil, nil
     GS.Dirty()

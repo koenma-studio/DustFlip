@@ -539,9 +539,10 @@ function Panel.HeadTip(salv)
 end
 
 --- 매물 목록 제목: 스캔 전에는 "지금 목록의 이득 매물", 스캔 중·뒤에는 개수(그중 상한 이하)와 읽은 경매 수·시각.
---- 고른 등급 중 지난 스캔에 없던 등급이 있으면 다시 스캔하라고 덧붙인다. 입찰만 되는 경매만 있어 뺀 매물이 있으면
---- 그 수를 끝에 붙인다(bidOnly, v0.6.11).
-function Panel.DealsTitle(n, under, bidOnly)
+--- 고른 등급·종류 중 지난 스캔에 없던 것이 있으면 다시 스캔하라고 덧붙인다. 기준 밖 매물을 숨겼으면 그 수를
+--- (hidden, v0.6.25), 입찰만 되는 경매만 있어 뺀 매물이 있으면 그 수를 끝에 붙인다(bidOnly, v0.6.11).
+--- n·under 는 숨긴 매물까지 센 수다.
+function Panel.DealsTitle(n, under, bidOnly, hidden)
     local GS = ns.GearScan
     under = under or 0
     local text
@@ -557,8 +558,14 @@ function Panel.DealsTitle(n, under, bidOnly)
                 missing[#missing + 1] = ns.QualityName(q)
             end
         end
+        for _, c in ipairs(GS.CLASSES) do
+            if ns.Valuation.WantedClass(c) and not (GS.classes and GS.classes[c]) then
+                missing[#missing + 1] = GS.ClassName(c)
+            end
+        end
         if #missing > 0 then text = text .. " · " .. string.format(L.DEALS_UNSCANNED_FMT, table.concat(missing, "·")) end
     end
+    if (hidden or 0) > 0 then text = text .. " · " .. string.format(L.DEALS_HIDDEN_FMT, hidden) end
     if (bidOnly or 0) > 0 then text = text .. " · " .. string.format(L.DEALS_BID_ONLY_FMT, bidOnly) end
     return text
 end
@@ -567,19 +574,21 @@ function Panel.RefreshDeals()
     local f = Panel.frame
     if not f or not f:IsShown() then return end
     local deals = Panel.Deals()
+    local all = deals.all                    -- 기준 밖 매물을 숨겼으면 숨긴 매물까지(제목의 개수)
     local under = 0
-    for _, d in ipairs(deals) do
+    for _, d in ipairs(all) do
         if buyable(d) then under = under + 1 end
     end
+    local hidden = #all - #deals
     f.list:SetItems(deals)
     -- 입찰만 되는 매물 수는 제목 줄에 들어갈 때만 붙인다(넘치면 앞의 스캔 시각까지 잘려 보이지 않게).
     local fs = f.dealsTitle
-    fs:SetText(Panel.DealsTitle(#deals, under, deals.bidOnly))
+    fs:SetText(Panel.DealsTitle(#all, under, deals.bidOnly, hidden))
     if (deals.bidOnly or 0) > 0 then
         local measure = fs.GetUnboundedStringWidth or fs.GetStringWidth
         local w, room = measure and measure(fs), fs.GetWidth and fs:GetWidth()
         if type(w) == "number" and type(room) == "number" and room > 0 and w > room then
-            fs:SetText(Panel.DealsTitle(#deals, under))
+            fs:SetText(Panel.DealsTitle(#all, under, nil, hidden))
         end
     end
     if #deals == 0 then
@@ -591,6 +600,12 @@ function Panel.RefreshDeals()
             text = L.DEALS_MATS_SCANNING        -- [재료]만: 매물은 찾지 않는다
         elseif not ns.Prices.HasPrices() then
             text = L.DEALS_NO_PRICES
+        elseif hidden > 0 then
+            text = L.DEALS_ALL_HIDDEN           -- 이득 매물은 있는데 모두 기준 밖이라 숨겼다
+        elseif not (ns.Valuation.Wanted(2) or ns.Valuation.Wanted(3) or ns.Valuation.Wanted(4)) then
+            text = L.GEAR_NO_QUALITY
+        elseif not (ns.Valuation.WantedClass(ns.Data.CLASS_ARMOR) or ns.Valuation.WantedClass(ns.Data.CLASS_WEAPON)) then
+            text = L.GEAR_NO_CLASS
         elseif GS.at then
             text = L.DEALS_NONE_FOUND
         else
@@ -743,11 +758,19 @@ end
 -- 상한 비율과 최소 이익은 기준 열(비전 수거기 보너스 포함 칸)의 기대값으로 센다. 칸 이름에 그 열을 적고("상한: 수거기
 -- 기대값의", "최소 수거기 이익"), 기준 밖 매물이 어느 조건에 몇 개 걸렸는지 적는다(V.Fails): 버튼이 왜 그 매물들을
 -- 건너뛰는지 보이게(v0.6.10. 최소 이익이 수거기 없는 이익으로 세는 것처럼 보였는데, 실제로 막은 것은 상한 비율이었다).
+-- 창 맨 위(v0.6.25)에는 찾을 장비 세 줄을 둔다: 종류(방어구·무기), 템렙 범위, 기준 밖 매물 숨기기. 2026-12-22 사용자
+-- 요청("구매 기준창에서 템렙 상한 하한과 방어구를 찾을지 무기를 찾을지 선택할수 있게", "구매기준이 아닌애들은 아예
+-- 안보이게 … 꺼져있는게 기본으로"). 끈 종류는 [매물]이 검색하지 않고, 범위 밖 템렙은 매물 목록과 버튼에서 뺀다(스캔한
+-- 줄은 두므로 범위를 바꾸면 다시 스캔하지 않아도 목록이 바로 바뀐다). [기본값]은 아래 세 기준만 되돌린다.
 Panel.RULE_LIMITS = {
     cap = { min = 50, max = 100, step = 1, big = 5 },                 -- 퍼센트
     profit = { min = 0, max = 100000, step = 500, big = 5000 },       -- 동: 0~10g, 0.05g씩(Shift 0.5g)
     price = { min = 10000, max = 5000000, step = 10000, big = 100000 }, -- 동: 1~500g, 1g씩(Shift 10g). 그 위 = 제한 없음
+    ilvl = { min = 1, max = 100, step = 1, big = 5 },                 -- 템렙: Shift 5(분해 구간 하나). 위 끝은 100 다음 = 제한 없음
 }
+Panel.RULES_FIND_TOP = 26   -- 창 위 끝에서 첫 줄(종류 체크 칸) 위 끝까지(제목 줄 아래)
+Panel.RULES_FIND_H = 76     -- 찾을 장비 세 줄(체크 24 · 템렙 칸 22 · 체크 24, 사이 2)과 아래 2: 그 아래 0.6.24 의 창을 내린다
+Panel.RULES_LEVEL_W = 100   -- 템렙 아래 끝 칸 폭(숫자만). 위 끝 칸은 아래 기준 칸과 같은 140(제한 없음)
 Panel.RULE_EXAMPLES = { 10000, 40000, 150000 }   -- 예시 기대값 1g, 4g, 15g
 
 -- 패널에서 여는 작은 창(구매 기준, 재료 고르기)의 층(v0.6.13). 재료 고르기 창은 기본 경매장 창 위에 겹쳐 열린다.
@@ -808,8 +831,9 @@ function Panel.CreateRules()
     if Panel.rules then return Panel.rules end
     local f = Panel.frame
     if not f then return nil end
+    local down = Panel.RULES_FIND_H              -- 찾을 장비 세 줄 아래로 0.6.24 의 창을 내린다
     local r = CreateFrame("Frame", "DustFlipBuyRules", UIParent, "BasicFrameTemplateWithInset")
-    r:SetSize(WIDTH - 24, 300)
+    r:SetSize(WIDTH - 24, 300 + down)
     r:SetPoint("BOTTOMRIGHT", f.rulesBtn, "TOPRIGHT", 0, 4)
     r:SetFrameStrata(Panel.POPUP_STRATA)  -- 패널의 매물 줄 위에 겹친다(아래 재료 고르기 창과 같은 까닭)
     Panel.SetupPopup(r)
@@ -817,17 +841,69 @@ function Panel.CreateRules()
     if r.TitleText then r.TitleText:SetText(L.RULES_TITLE) end
     if UISpecialFrames then table.insert(UISpecialFrames, "DustFlipBuyRules") end
 
+    local V, LIM = ns.Valuation, Panel.RULE_LIMITS
+    local function dealsChanged() ns.Fire("DF_DEALS") end
+    -- 찾을 장비 1: 종류. 등급 칸(패널)과 같은 꼴: "종류" 뒤에 체크 칸.
+    local findTop = -Panel.RULES_FIND_TOP
+    r.classLabel = W.Text(r, "GameFontNormalSmall")
+    r.classLabel:SetPoint("TOPLEFT", 14, findTop - 6)
+    r.classLabel:SetText(L.RULES_CLASS)
+    r.class = {}
+    local prev = r.classLabel
+    for i, c in ipairs(ns.GearScan.CLASSES) do
+        local chk = W.Check(r, c == ns.Data.CLASS_ARMOR and L.RULES_ARMOR or L.RULES_WEAPON,
+            function() return V.WantedClass(c) end, function(v) V.SetWantedClass(c, v) end)
+        chk:SetPoint("LEFT", prev, "RIGHT", i == 1 and 4 or 10, -1)
+        prev = chk.label
+        r.class[V.CLASS_KEY[c]] = chk
+    end
+    -- 찾을 장비 2: 템렙 범위 [-] 아래 끝 [+] ~ [-] 위 끝 [+]. 위 끝은 100 다음이 "제한 없음"(저장값 0). 한쪽을 넘기면
+    -- 다른 쪽이 따라간다(아래 끝 ≤ 위 끝).
+    local lv = LIM.ilvl
+    local noLimit = lv.max + lv.step
+    local levelY = findTop - 26
+    r.levelLabel = W.Text(r, "GameFontNormalSmall")
+    r.levelLabel:SetPoint("TOPLEFT", 14, levelY - 5)
+    r.levelLabel:SetText(L.COL_ILVL)
+    r.maxLevel = W.Stepper(r, 140, {
+        get = function() local _, hi = V.LevelRange() return hi > 0 and hi or noLimit end,
+        set = function(v)
+            ns.db.ahMaxItemLevel = v >= noLimit and 0 or v
+            if v < noLimit and V.LevelRange() > v then ns.db.ahMinItemLevel = v end
+        end,
+        text = function(v) return v >= noLimit and L.RULES_NO_LIMIT or tostring(v) end,
+        min = lv.min, max = noLimit, step = lv.step, big = lv.big, changed = dealsChanged, tip = L.RULES_STEP_TIP,
+    })
+    r.maxLevel:SetPoint("TOPRIGHT", r, "TOPRIGHT", -14, levelY)
+    r.levelTo = W.Text(r, "GameFontHighlight")
+    r.levelTo:SetPoint("RIGHT", r.maxLevel, "LEFT", -4, 0)
+    r.levelTo:SetText("~")
+    r.minLevel = W.Stepper(r, Panel.RULES_LEVEL_W, {
+        get = function() return (V.LevelRange()) end,
+        set = function(v)
+            ns.db.ahMinItemLevel = v
+            local _, hi = V.LevelRange()
+            if hi > 0 and hi < v then ns.db.ahMaxItemLevel = v end
+        end,
+        text = tostring,
+        min = lv.min, max = lv.max, step = lv.step, big = lv.big, changed = dealsChanged, tip = L.RULES_STEP_TIP,
+    })
+    r.minLevel:SetPoint("RIGHT", r.levelTo, "LEFT", -4, 0)
+    -- 찾을 장비 3: 기준 밖 매물 숨기기(기본 끔). 목록에 초록 가격 매물만 남는다(지금 살피는 매물은 둔다).
+    r.hide = W.Check(r, L.RULES_HIDE, function() return ns.db.hideOverCap end,
+        function(v) ns.db.hideOverCap = v and true or false ns.Fire("DF_DEALS") end)
+    r.hide:SetPoint("TOPLEFT", 8, levelY - 24)
+
     r.intro = W.Text(r, "GameFontHighlightSmall")
-    r.intro:SetPoint("TOPLEFT", 12, -28)
+    r.intro:SetPoint("TOPLEFT", 12, -28 - down)
     r.intro:SetPoint("RIGHT", r, "RIGHT", -12, 0)
     r.intro:SetWordWrap(true)
     r.intro:SetText(L.RULES_INTRO)
 
     r.salv = W.Check(r, ns.Disenchant.SalvagerTag(14) .. L.CHK_SALVAGER, function() return ns.db.salvager end,
         function(v) ns.Valuation.SetSalvager(v) end, L.OPT_SALVAGER_TIP)
-    r.salv:SetPoint("TOPLEFT", 8, -60)
+    r.salv:SetPoint("TOPLEFT", 8, -60 - down)
 
-    local LIM = Panel.RULE_LIMITS
     local function changed() ns.Fire("DF_PRICES") end
     local function row(y, label, tip, opts)
         local fs = W.Text(r, "GameFontNormalSmall")
@@ -845,13 +921,13 @@ function Panel.CreateRules()
         st.label = fs
         return st
     end
-    r.cap = row(-92, L.RULES_CAP, L.RULES_CAP_TIP, {
+    r.cap = row(-92 - down, L.RULES_CAP, L.RULES_CAP_TIP, {
         get = function() return ns.Buy.CapPercent() end,
         set = function(v) ns.db.capRatio = v / 100 end,
         text = function(v) return string.format("%d%%", v) end,
         min = LIM.cap.min, max = LIM.cap.max, step = LIM.cap.step, big = LIM.cap.big,
     })
-    r.profit = row(-118, L.RULES_MIN_PROFIT, L.RULES_MIN_PROFIT_TIP, {
+    r.profit = row(-118 - down, L.RULES_MIN_PROFIT, L.RULES_MIN_PROFIT_TIP, {
         get = function() return ns.db.minProfit or 0 end,
         set = function(v) ns.db.minProfit = v end,
         text = function(v) return ns.Gold(v) end,
@@ -859,7 +935,7 @@ function Panel.CreateRules()
     })
     -- 한 개 최대 가격: 맨 위(500g) 다음 칸이 "제한 없음"(저장값 0)
     local top = LIM.price.max + LIM.price.step
-    r.price = row(-144, L.RULES_MAX_PRICE, L.RULES_MAX_PRICE_TIP, {
+    r.price = row(-144 - down, L.RULES_MAX_PRICE, L.RULES_MAX_PRICE_TIP, {
         get = function() local m = ns.db.maxPrice or 0 return m > 0 and m or top end,
         set = function(v) ns.db.maxPrice = v >= top and 0 or v end,
         text = function(v) return v >= top and L.RULES_NO_LIMIT or ns.Gold(v) end,
@@ -867,12 +943,13 @@ function Panel.CreateRules()
     })
 
     r.example = W.Text(r, "GameFontHighlightSmall")
-    r.example:SetPoint("TOPLEFT", 14, -174)
+    r.example:SetPoint("TOPLEFT", 14, -174 - down)
     r.example:SetPoint("RIGHT", r, "RIGHT", -12, 0)
     r.example:SetWordWrap(true)                              -- 한 줄이면 끝(15g 예)이 잘렸다
     r.count = W.Text(r, "GameFontNormalSmall")
     r.count:SetPoint("TOPLEFT", r.example, "BOTTOMLEFT", 0, -6)
     r.count:SetPoint("RIGHT", r, "RIGHT", -12, 0)
+    r.count:SetWordWrap(true)                                -- 숨긴 수(v0.6.25)가 붙으면 긴 언어는 두 줄
     r.blocked = W.Text(r, "GameFontHighlightSmall")
     r.blocked:SetPoint("TOPLEFT", r.count, "BOTTOMLEFT", 0, -4)
     r.blocked:SetPoint("RIGHT", r, "RIGHT", -12, 0)
@@ -893,6 +970,10 @@ end
 function Panel.RefreshRules()
     local r = Panel.rules
     if not (r and r:IsShown()) then return end
+    for _, c in pairs(r.class) do c:Sync() end
+    r.minLevel:Sync()
+    r.maxLevel:Sync()
+    r.hide:Sync()
     r.salv:Sync()
     r.cap:Sync()
     r.profit:Sync()
@@ -906,8 +987,9 @@ function Panel.RefreshRules()
         parts[#parts + 1] = ns.GoldDown(V.Cap(value))
     end
     r.example:SetText(string.format(L.RULES_EXAMPLE_FMT, unpack(parts)))
-    -- 기준 밖 매물(흰 가격)이 걸린 조건별 개수. 한 매물이 여럿에 걸릴 수 있다.
-    local deals, under, n = Panel.Deals(), 0, { 0, 0, 0 }
+    -- 기준 밖 매물(흰 가격)이 걸린 조건별 개수. 한 매물이 여럿에 걸릴 수 있다. 숨긴 매물도 센다.
+    local shown = Panel.Deals()
+    local deals, under, n = shown.all, 0, { 0, 0, 0 }
     for _, d in ipairs(deals) do
         if buyable(d) then
             under = under + 1
@@ -918,7 +1000,9 @@ function Panel.RefreshRules()
             if max then n[3] = n[3] + 1 end
         end
     end
-    r.count:SetText(string.format(L.RULES_COUNT_FMT, #deals, under))
+    local count = string.format(L.RULES_COUNT_FMT, #deals, under)
+    if #deals > #shown then count = count .. " · " .. string.format(L.DEALS_HIDDEN_FMT, #deals - #shown) end
+    r.count:SetText(count)
     local why = {}
     for i, fmt in ipairs({ L.RULES_BLOCKED_RATIO_FMT, L.RULES_BLOCKED_PROFIT_FMT, L.RULES_BLOCKED_MAX_FMT }) do
         if n[i] > 0 then why[#why + 1] = string.format(fmt, n[i]) end

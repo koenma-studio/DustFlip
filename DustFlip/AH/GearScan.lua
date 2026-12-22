@@ -9,14 +9,18 @@
 --    있으면)과, 재료 시세가 그보다 오래됐으면 재료도 받는다. v0.6.7 까지는 재료만 받아서, 열고 기다려도 목록이 비어
 --    기본 창에서 무기·방어구를 직접 검색해야 매물이 떴다. 패널을 꺼 두었으면 매물은 찾지 않는다.
 -- 1. 재료: Prices.Scan(재료 24종 중 고른 재료: [재료] 왼쪽 톱니, v0.6.13). [전체]의 장비 검색은 재료 시세가 다 들어온 뒤 시작한다.
--- 2. 장비: 등급(고급·희귀·영웅 중 고른 것) × 종류(방어구·무기)마다 경매장 '찾아보기'(SendBrowseQuery)를 한 번씩
---    보내고, 모든 쪽을 끝까지 읽는다(RequestMoreBrowseResults). 포에버 경매장은 찾아보기 결과를 가격순으로 주지 않아
---    중간에 멈출 수 없다. 쪽이 오면 줄마다 바로 판정한다: 등급·종류는 검색 조건으로 알고,
---    템렙은 줄의 아이템 키에 있으므로 서버에 아이템 정보를 묻지 않는다.
+-- 2. 장비: 등급(고급·희귀·영웅 중 고른 것) × 종류(방어구·무기 중 구매 기준 창에서 고른 것, v0.6.25)마다 경매장
+--    '찾아보기'(SendBrowseQuery)를 한 번씩 보내고, 모든 쪽을 끝까지 읽는다(RequestMoreBrowseResults). 포에버 경매장은
+--    찾아보기 결과를 가격순으로 주지 않아 중간에 멈출 수 없다. 쪽이 오면 줄마다 바로 판정한다: 등급·종류는 검색
+--    조건으로 알고, 템렙은 줄의 아이템 키에 있으므로 서버에 아이템 정보를 묻지 않는다.
 --    분해 기대값의 KEEP_RATIO 배보다 비싼 줄은 버린다(가격 기준을 바꿔도 이득이 될 일이 없는 줄).
+--    템렙 범위(구매 기준 창)는 검색 조건에 없어서(찾아보기의 레벨 칸은 착용 레벨) 줄은 모두 기억하고 매물 목록에서
+--    거른다. 그래서 범위를 바꾸면 다시 스캔하지 않아도 목록이 바로 바뀐다.
 -- 3. 요청은 경매장 요청 줄(Queue)로 하나씩 보낸다. 쪽이 WAITS 초 안에 안 오면 다시 요청하고, 그래도 안 오면 그 검색은
 --    읽은 데까지만 쓰고 QUIET 초 뒤 다음 검색으로 넘어간다(포기한 검색의 늦은 쪽이 다음 검색에 섞이지 않게).
 --    종류(방어구·무기)가 번갈아 가도록 검색 순서를 짜서, 다른 종류의 줄이 대부분인 쪽은 이전 검색의 쪽으로 보고 버린다.
+--    한 종류만 찾으면 번갈아 갈 수 없어 늦은 쪽을 종류로 가려내지 못한다(다른 등급으로 잘못 셀 수 있다). 그래서 포기한
+--    검색 다음 검색이 같은 종류면 QUIET_SAME 초를 쉰다.
 -- 4. 다른 창·애드온이 찾아보기를 보내면 결과 목록이 바뀌므로 장비 스캔을 멈춘다(그때까지 찾은 매물은 둔다).
 --    재료 시세를 기다리던 장비 검색도 취소한다(플레이어가 직접 검색한 목록을 나중에 덮어쓰지 않게).
 --    그 찾아보기의 무기·방어구 줄은 기억해 매물 목록에 함께 둔다(GS.extra, v0.6.9: 그 목록이 다음 검색으로 바뀌어도
@@ -41,6 +45,7 @@ GS.BROWSE_WAITS = { 4, 4, 4 } -- 검색의 첫 쪽(새 검색을 다시 보내�
 GS.MAX_PAGES = 80     -- 한 검색에서 읽는 최대 쪽 수(한 쪽 = 최대 500줄)
 GS.KEEP_RATIO = 2     -- 분해 기대값의 이 배수보다 비싼 줄은 버린다
 GS.QUIET = 1.5        -- 포기한 검색 다음 검색을 보내기 전에 기다리는 시간(초)
+GS.QUIET_SAME = 5     -- 그 다음 검색이 같은 종류일 때(한 종류만 찾을 때, v0.6.25): 늦은 쪽을 종류로 가려낼 수 없다
 GS.PRIO = 1           -- 요청 줄 우선순위: 재료 검색(0)보다 먼저, 플레이어가 고른 검색(2)보다 나중
 GS.AUTO_DELAY = 1     -- 경매장을 열고 자동 스캔을 시작하기까지(초): 블리자드 창이 열 때 보내는 검색 뒤에
 
@@ -51,6 +56,7 @@ if FILTER then
 end
 -- 방어구와 무기를 번갈아 검색한다(위 3의 '이전 검색의 쪽' 판별이 이 순서에 기댄다).
 local CLASSES = { Data.CLASS_ARMOR, Data.CLASS_WEAPON }
+GS.CLASSES = CLASSES
 
 local ourSend = false
 local startPass, nextPass
@@ -71,6 +77,15 @@ local function qualities()
     local out = {}
     for q = 2, 4 do
         if ns.Valuation.Wanted(q) then out[#out + 1] = q end
+    end
+    return out
+end
+
+--- 스캔할 종류(구매 기준 창에서 고른 것, 방어구 → 무기 순, v0.6.25).
+local function classes()
+    local out = {}
+    for _, c in ipairs(CLASSES) do
+        if ns.Valuation.WantedClass(c) then out[#out + 1] = c end
     end
     return out
 end
@@ -157,12 +172,15 @@ local function advance()
     ns.Queue.Add(t)
 end
 
---- 다음 검색으로. gaveUp = 이번 검색이 끝까지 오지 않았다(늦은 쪽이 섞이지 않게 잠깐 쉬었다 간다).
+--- 다음 검색으로. gaveUp = 이번 검색이 끝까지 오지 않았다(늦은 쪽이 섞이지 않게 잠깐 쉬었다 간다). 다음 검색이 같은
+--- 종류면(한 종류만 찾을 때) 늦은 쪽을 종류로 가려낼 수 없어서 더 오래(QUIET_SAME) 쉰다.
 function nextPass(gaveUp)
     GS.task = nil
     if not gaveUp then return startPass() end
     local seq = GS.seq
-    C_Timer.After(GS.QUIET, function()
+    local now, after = GS.pass, GS.passes and GS.passes[GS.index + 1]
+    local same = now and after and now.classID == after.classID
+    C_Timer.After(same and GS.QUIET_SAME or GS.QUIET, function()
         if GS.seq == seq and GS.state == "browsing" and GS.task == nil then startPass() end
     end)
 end
@@ -223,13 +241,13 @@ end
 ------------------------------------------------------------------ 시작·끝
 --- 장비 검색을 시작한다(재료 시세가 다 들어온 뒤).
 function GS.Begin()
-    local passes = {}
+    local passes, kinds = {}, classes()
     for _, q in ipairs(qualities()) do
-        for _, c in ipairs(CLASSES) do passes[#passes + 1] = { quality = q, classID = c, got = 0, pages = 0 } end
+        for _, c in ipairs(kinds) do passes[#passes + 1] = { quality = q, classID = c, got = 0, pages = 0 } end
     end
     if #passes == 0 then
         GS.state = "idle"
-        ns.Print(L.GEAR_NO_QUALITY)
+        ns.Print(#kinds == 0 and L.GEAR_NO_CLASS or L.GEAR_NO_QUALITY)
         ns.Fire("DF_SCAN")
         return
     end
@@ -247,8 +265,8 @@ function GS.Begin()
     ns.Queue.Cancel(function(t) return t.verify == true and t ~= ns.Queue.busy end)
     GS.ownBrowse = true
     GS.Dirty()
-    GS.qualities = {}
-    for _, p in ipairs(passes) do GS.qualities[p.quality] = true end
+    GS.qualities, GS.classes = {}, {}
+    for _, p in ipairs(passes) do GS.qualities[p.quality], GS.classes[p.classID] = true, true end
     GS.startedAt, GS.house = time(), ns.House.Key()
     GS.state = "browsing"
     ns.Fire("DF_DEALS")
@@ -257,10 +275,11 @@ end
 
 --- 모든 검색을 다 읽었다.
 function GS.Finish()
-    local n, auto = #GS.Deals(), GS.auto
+    local n, auto = #GS.AllDeals(), GS.auto
     GS.state, GS.task, GS.pass, GS.mode, GS.auto = "idle", nil, nil, nil, false
     GS.at = time()
-    GS.done = { at = GS.at, house = GS.house, qualities = GS.qualities }   -- 끝까지 읽은 마지막 스캔(자동 스캔이 본다)
+    -- 끝까지 읽은 마지막 스캔(자동 스캔이 본다)
+    GS.done = { at = GS.at, house = GS.house, qualities = GS.qualities, classes = GS.classes }
     -- 경매장을 열 때 알아서 한 스캔은 알리지 않는다(재료 자동 갱신과 같다). 결과는 패널의 매물 줄에 나온다.
     if not auto then
         ns.Print(string.format(L.GEAR_DONE_FMT, GS.seen, n, ns.Clock(time() - (GS.startedAt or time()))))
@@ -289,6 +308,7 @@ local function canStart(auto)
     if not ns.AuctionHouseOpen() then say(L.MSG_AH_CLOSED) return false end
     if not next(QUALITY_FILTER) then say(L.GEAR_NO_FILTER) return false end
     if #qualities() == 0 then say(L.GEAR_NO_QUALITY) return false end
+    if #classes() == 0 then say(L.GEAR_NO_CLASS) return false end
     return true
 end
 
@@ -384,15 +404,18 @@ function GS.ToggleGear() if GS.Busy() then GS.StopGear() else GS.ScanGear() end 
 function GS.ToggleAll() if GS.Busy() and GS.mode == "all" then GS.Stop() else GS.ScanAll() end end
 
 --- 경매장을 열 때 매물을 자동으로 찾아야 하는가: 자동 스캔이 켜져 있고 패널을 쓰며, 마지막으로 끝까지 읽은 매물 스캔이
---- 자동 갱신 간격(autoScanMinutes)보다 오래됐거나, 다른 경매장의 것이거나, 지금 고른 등급을 다 읽지 않았다.
+--- 자동 갱신 간격(autoScanMinutes)보다 오래됐거나, 다른 경매장의 것이거나, 지금 고른 등급·종류를 다 읽지 않았다.
 function GS.NeedsAutoScan()
     if not ns.db.autoScan or not (ns.db.panel and ns.db.panel.shown) then return false end
-    if not next(QUALITY_FILTER) or #qualities() == 0 then return false end
+    if not next(QUALITY_FILTER) or #qualities() == 0 or #classes() == 0 then return false end
     local done = GS.done
     if not done or done.house ~= ns.House.Key() then return true end
     if (time() - done.at) >= (ns.db.autoScanMinutes or 10) * 60 then return true end
     for _, q in ipairs(qualities()) do
         if not done.qualities[q] then return true end
+    end
+    for _, c in ipairs(classes()) do
+        if not (done.classes and done.classes[c]) then return true end
     end
     return false
 end
@@ -488,7 +511,10 @@ end
 --- 수 없는 줄이라 묻지 않는다. 분류(클라이언트 자료)나 템렙을 모르는 줄은 알아본다.
 --- 기대값은 매물 평가(Valuation.Evaluate)와 같은 계산이라 이것으로 빠지는 줄은 등급을 알아도 이득이 아니다.
 local function couldPay(key, price)
+    local V = ns.Valuation
     local c, ilvl = classOf(key.itemID), tonumber(key.itemLevel) or 0
+    -- 찾지 않는 종류·템렙(구매 기준 창)이면 등급을 알아볼 것도 없다.
+    if (c and not V.WantedClass(c)) or (ilvl >= 1 and not V.WantedLevel(ilvl)) then return false end
     if not c or ilvl < 1 then return true end
     if not (price and price > 0) then return false end
     for q = 2, 4 do
@@ -514,7 +540,10 @@ end
 --- plainProfit 은 수거기 없이, salvProfit 은 수거기 버프가 있을 때의 이익(고급만 다르다). checked 는 값이 그 아이템의
 --- 경매 목록으로 확인한 값인가(아니면 찾아보기의 요약 값: 입찰만 되는 경매일 수 있다. 매물 확인이 위에서부터 본다).
 --- 목록의 bidOnly 는 입찰만 되는 경매만 있어 뺀 매물 수(요약 값으로는 이득이었던 것)다.
---- @return table { { r, key, ks, ev, price, profit, rank, plainProfit, salvProfit, qty, checked }, ..., bidOnly = n }
+--- 찾을 장비(구매 기준 창 맨 위의 종류·템렙 범위, v0.6.25)가 아닌 매물도 뺀다. 기준 밖 매물 숨기기를 켜면 기준 이하
+--- 매물만 돌려주고, 숨긴 매물까지 든 목록은 all 에 둔다(숨기지 않으면 all 은 목록 자신).
+--- @return table { { r, key, ks, ev, price, profit, rank, plainProfit, salvProfit, qty, checked }, ..., bidOnly = n,
+---   all = 숨긴 매물까지 든 목록 }
 ------------------------------------------------------------------ 매물 순서(v0.6.13, 열 제목 클릭)
 -- 2026-12-13 "상단에 다 화살표 넣고 내림차순인지 오름차순인지… 가끔은 템렙으로도 보고싶거든": 열 제목을 누르면 그 열
 -- 순서로, 다시 누르면 반대로. 기본은 기준 이익(rank) 큰 순이다. 같으면 이익 큰 순, 그다음 키 순.
@@ -593,7 +622,7 @@ function GS.Deals()
             elseif couldPay(key, live and price or r.minPrice) then
                 ev = V.Evaluate(key.itemID, key.itemLevel)
             end
-            if ev and ev.value and not ev.noDE and not ev.missing and V.Wanted(ev.quality) then
+            if ev and ev.value and not ev.noDE and not ev.missing and V.WantedGear(ev) then
                 if not live then
                     -- 입찰만 되는 경매만 있다: 요약 값(입찰가)으로는 이득이었으면 뺀 매물로 센다.
                     if (r.minPrice or 0) > 0 and ev.value > r.minPrice then bidOnly = bidOnly + 1 end
@@ -615,9 +644,23 @@ function GS.Deals()
     end
     table.sort(deals, GS.Before)
     deals.bidOnly = bidOnly
+    deals.all = deals
+    if ns.db.hideOverCap then
+        -- 기준 밖 매물 숨기기(v0.6.25): 구매 기준 이하(초록 가격)만 둔다. 지금 살피는 매물은 기준 밖이 되어도 둔다(사다가
+        -- 값이 올라도 자리가 보이게). 숨긴 매물까지 든 목록은 .all(제목·구매 기준 창의 개수).
+        local shown = { bidOnly = bidOnly, all = deals }
+        for _, d in ipairs(deals) do
+            -- 기준 이하 = AH/Buy.lua B.Buyable(목록의 초록 가격, 버튼이 여는 매물)
+            if d.price <= d.ev.cap or (cur and cur.ks == d.ks) then shown[#shown + 1] = d end
+        end
+        deals = shown
+    end
     GS.cache = deals
     return deals
 end
+
+--- 숨긴 매물(기준 밖 매물 숨기기)까지 모두 든 이득 매물 목록. 숨기지 않으면 GS.Deals() 와 같다.
+function GS.AllDeals() return GS.Deals().all end
 
 --- 기본 경매장 창의 레벨 필터가 켜져 있는가. 블리자드 창은 아이템 검색에도 이 필터를 걸어서,
 --- 그때는 검색 결과가 비어도 다 팔렸다고 볼 수 없다.

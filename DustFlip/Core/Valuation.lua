@@ -293,6 +293,53 @@ function V.Wanted(quality)
     return key ~= nil and type(set) == "table" and set[key] == true
 end
 
+--- 종류 → 설정 키(ns.db.ahClass, v0.6.25).
+V.CLASS_KEY = { [Data.CLASS_ARMOR] = "armor", [Data.CLASS_WEAPON] = "weapon" }
+
+--- 경매장 이득 매물·[매물]·[다음 매물 구매]에 넣는 종류인가(구매 기준 창의 방어구·무기 칸, v0.6.25).
+function V.WantedClass(classID)
+    local key = V.CLASS_KEY[classID]
+    if key == nil then return false end
+    local set = ns.db.ahClass
+    return type(set) ~= "table" or set[key] ~= false
+end
+
+--- 종류 칸을 바꾼다. 매물 목록을 바로 다시 만든다(스캔한 줄은 두므로 다시 켜면 지난 스캔의 줄이 돌아온다).
+function V.SetWantedClass(classID, on)
+    local key = V.CLASS_KEY[classID]
+    if key == nil then return end
+    if type(ns.db.ahClass) ~= "table" then ns.db.ahClass = { armor = true, weapon = true } end
+    ns.db.ahClass[key] = on and true or false
+    ns.Fire("DF_DEALS")
+end
+
+--- 매물로 찾는 템렙 범위(구매 기준 창, v0.6.25). @return number lo, number hi (hi 0 = 제한 없음)
+function V.LevelRange()
+    local lo = math.max(1, math.floor(tonumber(ns.db.ahMinItemLevel) or 1))
+    local hi = math.max(0, math.floor(tonumber(ns.db.ahMaxItemLevel) or 0))
+    return lo, hi
+end
+
+--- 템렙 범위 글자: "20~45", 위가 제한 없으면 "20+"(재료 고르기 창의 템렙 칸과 같은 꼴).
+function V.LevelText()
+    local lo, hi = V.LevelRange()
+    if hi > 0 then return lo .. "~" .. hi end
+    return lo .. "+"
+end
+
+--- 템렙이 범위 안인가. 템렙을 모르면 거르지 않는다.
+function V.WantedLevel(ilvl)
+    ilvl = tonumber(ilvl)
+    if not ilvl then return true end
+    local lo, hi = V.LevelRange()
+    return ilvl >= lo and (hi == 0 or ilvl <= hi)
+end
+
+--- 매물로 찾고 사는 장비인가(평가 결과 ev): 등급(경매장 패널의 칸)·종류·템렙 범위(구매 기준 창 맨 위).
+function V.WantedGear(ev)
+    return ev ~= nil and V.Wanted(ev.quality) and V.WantedClass(ev.classID) and V.WantedLevel(ev.ilvl)
+end
+
 --- 녹템 구간 이름 "46-50"(템렙)과 대략적인 요구 레벨 "41-45". hi = 구간의 끝 템렙(맨 위 구간은 999 → "61+").
 function V.BandLabel(hi)
     for _, row in ipairs(Data.GREEN) do

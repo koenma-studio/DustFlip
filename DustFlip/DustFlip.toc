@@ -13,7 +13,7 @@
 ## Notes-zhCN: 拍卖行和背包旁显示分解价值，一键扫描拍卖行里能赚钱的装备，一键分解队列并显示产出，以及禁止分解列表。
 ## Notes-zhTW: 拍賣場與背包旁的分解價值、一鍵掃描拍賣場找出可獲利的裝備、一鍵分解佇列並顯示結果，以及不分解清單。
 ## Author: DustFlip contributors
-## Version: 0.6.24
+## Version: 0.6.25
 ## X-License: MIT
 ## Category: Professions
 ## Category-koKR: 전문 기술
